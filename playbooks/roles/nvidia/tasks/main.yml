@@ -1,0 +1,100 @@
+---
+- block:
+    - name: Ensure prerequisite packages
+      apt:
+        name:
+          - software-properties-common
+          - gnupg
+          - ca-certificates
+          - curl
+          - build-essential
+        state: present
+        update_cache: yes
+
+    - name: Derive NVIDIA repo identifier when not provided
+      set_fact:
+        nvidia_repo: >-
+          {{ (
+              {
+                'noble': 'ubuntu2404',
+                'jammy': 'ubuntu2204',
+                'focal': 'ubuntu2004',
+                'bionic': 'ubuntu1804'
+              }[ansible_distribution_release | default('jammy')]
+            ) if (nvidia_repo is not defined or not nvidia_repo) else nvidia_repo }}
+
+    - name: Add NVIDIA CUDA apt repository GPG key
+      apt_key:
+        url: "https://developer.download.nvidia.com/compute/cuda/repos/{{ nvidia_repo }}/x86_64/3bf863cc.pub"
+        state: present
+
+    - name: Add CUDA repository
+      apt_repository:
+        repo: "deb https://developer.download.nvidia.com/compute/cuda/repos/{{ nvidia_repo }}/x86_64 /"
+        filename: cuda
+        state: present
+
+    - name: Pin CUDA repository priority
+      copy:
+        dest: /etc/apt/preferences.d/cuda-repository-pin-600
+        content: |
+          Package: *
+          Pin: origin developer.download.nvidia.com
+          Pin-Priority: {{ cuda_repo_pin_priority }}
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install NVIDIA driver
+      apt:
+        name: "nvidia-driver-{{ nvidia_driver_version }}"
+        state: present
+
+    - name: Install CUDA toolkit from NVIDIA repo
+      apt:
+        name: "cuda-toolkit-{{ cuda_version | regex_replace('\\.','-') }}"
+        state: present
+      register: cuda_repo_install
+      failed_when: false
+      when: install_cuda_toolkit | default(true)
+
+    - name: Fallback install CUDA toolkit from Ubuntu repo (nvidia-cuda-toolkit)
+      apt:
+        name: nvidia-cuda-toolkit
+        state: present
+      when: (install_cuda_toolkit | default(true)) and (cuda_repo_install is defined) and (cuda_repo_install.rc is defined) and (cuda_repo_install.rc != 0)
+
+    - name: Try install NVENC runtime library (versioned)
+      apt:
+        name: "libnvidia-encode-{{ nvidia_driver_version }}"
+        state: present
+      register: nvenc_versioned
+      failed_when: false
+
+    - name: Fallback install NVENC runtime library (unversioned)
+      apt:
+        name: libnvidia-encode1
+        state: present
+      when: nvenc_versioned is failed or (nvenc_versioned.rc is defined and nvenc_versioned.rc != 0)
+      failed_when: false
+
+    - name: Check if nvidia-smi works
+      command: nvidia-smi
+      register: nvidia_smi
+      ignore_errors: yes
+      changed_when: false
+
+    - name: Reboot if NVIDIA modules not loaded yet
+      reboot:
+        msg: "Rebooting to load NVIDIA kernel modules"
+        connect_timeout: 5
+        reboot_timeout: 1200
+        pre_reboot_delay: 5
+        post_reboot_delay: 30
+      when: nvidia_smi.rc != 0
+
+    - name: Show GPU status
+      debug:
+        var: nvidia_smi.stdout
+  when: install_nvidia | bool

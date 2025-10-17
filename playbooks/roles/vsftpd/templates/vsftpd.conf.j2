@@ -1,0 +1,24 @@
+# vsftpd configuration (template) - only non-default settings
+listen=NO
+listen_ipv6=YES
+
+allow_writeable_chroot=YES
+user_sub_token=$USER
+
+userlist_enable=YES
+userlist_deny=NO
+
+ssl_enable=YES
+rsa_cert_file={{ vsftpd_cert_file }}
+rsa_private_key_file={{ vsftpd_key_file }}
+
+# SSL settings
+force_local_data_ssl=NO
+force_local_logins_ssl=NO
+allow_anon_ssl=NO
+require_ssl_reuse=NO
+
+pasv_enable=YES
+pasv_min_port={{ vsftpd_pasv_min_port }}
+pasv_max_port={{ vsftpd_pasv_max_port }}
+pasv_address={{ vsftpd_pasv_address }}

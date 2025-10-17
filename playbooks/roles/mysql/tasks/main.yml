@@ -1,0 +1,97 @@
+---
+- name: Install MariaDB server
+  apt:
+    name: mariadb-server
+    state: present
+    update_cache: yes
+
+- name: Detect installed DB service name
+  shell: |
+    if systemctl list-unit-files | grep -q mariadb.service; then
+      echo mariadb
+    elif systemctl list-unit-files | grep -q mysql.service; then
+      echo mysql
+    else
+      echo none
+    fi
+  register: db_service
+  changed_when: false
+
+- name: Fail if no DB service found
+  fail:
+    msg: "Neither mariadb nor mysql service was installed properly."
+  when: db_service.stdout == "none"
+
+- name: Set DB service fact
+  set_fact:
+    mysql_service: "{{ db_service.stdout }}"
+
+- name: Ensure MySQL/MariaDB service running
+  systemd:
+    name: "{{ mysql_service }}"
+    enabled: yes
+    state: started
+
+- name: Increase MySQL max_connections (default is 151, increasing to {{ mysql_max_connections | default(1000) }})
+  lineinfile:
+    path: /etc/mysql/mariadb.conf.d/50-server.cnf
+    regexp: '^#?max_connections'
+    line: "max_connections = {{ mysql_max_connections | default(1000) }}"
+    insertafter: '^\[mysqld\]'
+    backup: yes
+  notify: Restart MariaDB
+  when: mysql_service in ["mysql", "mariadb"]
+
+- name: Install MySQL client utilities
+  apt:
+    name: mariadb-client
+    state: present
+    update_cache: yes
+
+- name: Ensure root password is set (idempotent for MySQL & MariaDB)
+  shell: |
+    # Try connecting using the current password (if already set)
+    mysql -uroot -p'{{ mysql_root_password }}' -e "SELECT 1;" 2>/dev/null
+    if [ $? -ne 0 ]; then
+      echo "Root password not set or invalid — resetting now."
+      {% if mysql_service == "mysql" %}
+      mysql -uroot -e "ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY '{{ mysql_root_password }}'; FLUSH PRIVILEGES;"
+      {% else %}
+      mysql -uroot -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '{{ mysql_root_password }}'; FLUSH PRIVILEGES;"
+      {% endif %}
+    else
+      echo "Root password already set — skipping."
+    fi
+  args:
+    executable: /bin/bash
+  register: mysql_root_pw_result
+  changed_when: "'resetting now' in mysql_root_pw_result.stdout"
+  failed_when: false
+
+- name: Create database (CLI)
+  shell: |
+    mysql --protocol=TCP -h127.0.0.1 -uroot -p'{{ mysql_root_password }}' -e "CREATE DATABASE IF NOT EXISTS \`{{ db_name }}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+  args:
+    executable: /bin/bash
+  register: create_db_cli
+  changed_when: "'0 rows' in (create_db_cli.stdout | default('')) or (create_db_cli.rc == 0)"
+
+- name: Create DB user and grant privileges (CLI)
+  shell: |
+    mysql --protocol=TCP -h127.0.0.1 -uroot -p'{{ mysql_root_password }}' -e "CREATE USER IF NOT EXISTS '{{ db_user }}'@'%' IDENTIFIED BY '{{ db_password }}'; GRANT ALL PRIVILEGES ON \`{{ db_name }}\`.* TO '{{ db_user }}'@'%'; FLUSH PRIVILEGES;"
+  args:
+    executable: /bin/bash
+  register: create_user_cli
+  changed_when: create_user_cli.rc == 0
+  
+# Open firewall for allowed CIDRs
+- name: Ensure UFW allows DB access from allowed CIDRs
+  when: mysql_allowed_cidrs is defined
+  loop: "{{ mysql_allowed_cidrs }}"
+  loop_control:
+    loop_var: allowed_cidr
+  ufw:
+    rule: allow
+    port: "{{ mysql_listen_port | default(3306) }}"
+    proto: tcp
+    from_ip: "{{ allowed_cidr }}"

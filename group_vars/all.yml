@@ -1,0 +1,13 @@
+app_user: www-data
+app_dir: /var/www/html/camlocus-secondary
+websocket_dir: /var/www/html/camlocus-websocket
+
+# If private repos: set GIT_TOKEN environment var or use SSH key
+git_repo_websocket: "git@github.com:jazib93/camlocus-websocket.git"
+git_repo_camlocus: "git@github.com:jazib93/camlocus-secondary.git"
+
+# # NVIDIA/CUDA configuration
+nvidia_driver_version: "550"       # Tested stable driver series
+cuda_version: "12.5"               # CUDA toolkit version
+nvidia_repo: "ubuntu2204"          # Repo identifier (Ubuntu 22.04 → ubuntu2204)
+cuda_repo_pin_priority: 600

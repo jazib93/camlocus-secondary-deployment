@@ -1,0 +1,209 @@
+- hosts: camlocus-default-server
+  become: yes
+  vars_files:
+    - ../group_vars/all.yml
+    - ../group_vars/common-packages-configs.yml
+
+  tasks:
+    - name: Gather service facts
+      service_facts:
+
+    - name: Detect installed php-fpm unit
+      set_fact:
+        php_fpm_unit: "{{ (ansible_facts.services | default({}) | dict2items
+                          | selectattr('key','search','^php.*-fpm\\.service$')
+                          | map(attribute='key') | list | first)
+                          | default('php8.3-fpm.service') }}"
+
+    # ------------------------------
+    # Stop and remove containers
+    # ------------------------------
+    - name: Stop docker frontend container
+      community.docker.docker_container:
+        name: "{{ frontend_container_name }}"
+        state: absent
+      ignore_errors: yes
+
+    - name: Remove docker image
+      community.docker.docker_image:
+        name: "{{ frontend_image }}"
+        state: absent
+      ignore_errors: yes
+
+    # ------------------------------
+    # Stop app managers (pm2, supervisor)
+    # ------------------------------
+    - name: Check if pm2 exists
+      command: bash -lc 'command -v pm2'
+      register: pm2_check
+      changed_when: false
+      failed_when: false
+
+    - name: Stop all pm2 apps (if pm2 present)
+      command: pm2 delete all
+      when: pm2_check.rc == 0
+      ignore_errors: yes
+
+    - name: Stop supervisor service (systemd if present)
+      systemd:
+        name: "{{ supervisor_service_name | default('supervisor') }}"
+        state: stopped
+        enabled: no
+        daemon_reload: yes
+      when: ansible_facts.services is defined and (supervisor_service_name | default('supervisor') ~ '.service') in ansible_facts.services
+      ignore_errors: yes
+
+    # ------------------------------
+    # Stop web servers & php-fpm
+    # ------------------------------
+    - name: Stop apache
+      systemd:
+        name: apache2
+        state: stopped
+        enabled: no
+        daemon_reload: yes
+      ignore_errors: yes
+
+    - name: Stop nginx
+      systemd:
+        name: nginx
+        state: stopped
+        enabled: no
+        daemon_reload: yes
+      ignore_errors: yes
+
+    - name: Stop php-fpm
+      systemd:
+        name: "{{ php_fpm_unit | regex_replace('\\.service$','') }}"
+        state: stopped
+        enabled: no
+        daemon_reload: yes
+      ignore_errors: yes
+
+    - name: Stop MySQL/MariaDB
+      systemd:
+        name: "{{ mysql_service_name | default('mariadb') }}"
+        state: stopped
+        enabled: no
+        daemon_reload: yes
+      ignore_errors: yes
+
+    # ------------------------------
+    # Remove nginx/apache/site specific configs/symlinks
+    # ------------------------------
+    - name: Disable phpmyadmin conf
+      command: a2disconf phpmyadmin
+      ignore_errors: yes
+
+    - name: Remove phpmyadmin apache conf
+      file:
+        path: /etc/apache2/conf-available/phpmyadmin.conf
+        state: absent
+      ignore_errors: yes
+
+    - name: Remove nginx rtmp site symlink
+      file:
+        path: /etc/nginx/sites-enabled/nginx_rtmp.conf
+        state: absent
+      ignore_errors: yes
+
+    - name: Remove nginx rtmp site file
+      file:
+        path: /etc/nginx/sites-available/nginx_rtmp.conf
+        state: absent
+      ignore_errors: yes
+
+    # ------------------------------
+    # Remove app-related directories
+    # ------------------------------
+    - name: Remove app directories
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ app_dir }}"
+        - "{{ websocket_dir }}"
+        - "/var/www/html/rtmp"      
+        - "/etc/nginx/rtmp"
+        - "/etc/supervisor/conf.d"
+        - "/var/lib/mysql"
+      ignore_errors: yes
+
+    # ------------------------------
+    # Remove system users created for app
+    # ------------------------------
+    - name: Remove app users
+      user:
+        name: "{{ item }}"
+        state: absent
+        remove: yes
+      loop:
+        - "{{ app_user }}"
+      ignore_errors: yes
+
+    # ------------------------------
+    # Remove cron jobs
+    # ------------------------------
+    - name: Clear crontab for apache
+      cron:
+        user: apache
+        state: absent
+      ignore_errors: yes
+
+    # ------------------------------
+    # Uninstall packages cleanly
+    # ------------------------------
+    - name: Remove PHP packages (from php_packages)
+      apt:
+        name: "{{ php_packages | default([]) }}"
+        state: absent
+        purge: yes
+      when: php_packages is defined and (php_packages | length) > 0
+      ignore_errors: yes
+
+    - name: Remove core services and tools
+      apt:
+        name:
+          - apache2
+          - mariadb-server
+          - nginx
+          - libnginx-mod-rtmp
+          - vsftpd
+          - supervisor
+          - docker.io
+          - python3-docker
+          - phpmyadmin
+          - ffmpeg
+          - nodejs
+          - npm
+        state: absent
+        purge: yes
+      ignore_errors: yes
+
+    - name: Remove NVIDIA/CUDA packages if installed
+      apt:
+        name:
+          - "nvidia-driver-{{ nvidia_driver_version | default('550') }}"
+          - "cuda-toolkit-{{ cuda_version | default('12.5') | regex_replace('\\.','-') }}"
+          - nvidia-cuda-toolkit
+          - "libnvidia-encode-{{ nvidia_driver_version | default('550') }}"
+          - libnvidia-encode1
+        state: absent
+        purge: yes
+      when: install_nvidia | default(false)
+      ignore_errors: yes
+
+    - name: Autoremove dependencies
+      apt:
+        autoremove: yes
+        purge: yes
+      ignore_errors: yes
+
+    # ------------------------------
+    # Optional: flush firewall rules
+    # ------------------------------
+    - name: Reset UFW firewall rules
+      ufw:
+        state: reset
+      when: ansible_os_family == "Debian"
+      ignore_errors: yes

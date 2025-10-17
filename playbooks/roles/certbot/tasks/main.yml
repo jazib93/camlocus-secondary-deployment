@@ -1,0 +1,42 @@
+- name: Stop Apache temporarily for certbot standalone
+  service:
+    name: apache2
+    state: stopped
+
+- name: Issue Let's Encrypt certificates (standalone mode)
+  command: >
+    certbot certonly --standalone -n --agree-tos
+    --preferred-challenges http
+    -m {{ admin_email }}
+    -d {{ item.server_name }}
+  with_items: "{{ vhosts }}"
+  register: certbot_result
+  changed_when: >
+    'Successfully received certificate.' in certbot_result.stdout
+  failed_when: >
+    certbot_result.rc != 0 and
+    'Successfully received certificate.' not in certbot_result.stdout and
+    'Certificate not yet due for renewal' not in certbot_result.stdout
+
+- name: Start Apache after certbot
+  service:
+    name: apache2
+    state: started
+
+- name: Debug certbot results
+  debug:
+    var: certbot_result
+
+- name: Deploy SSL-enabled Apache vhosts (after certificates are generated)
+  template:
+    src: "{{ playbook_dir }}/roles/apache/templates/vhost.conf.j2"
+    dest: "/etc/apache2/sites-available/{{ item.server_name }}.conf"
+  with_items: "{{ vhosts }}"
+  notify: Reload Apache
+
+- name: Ensure certbot renew cron job exists
+  cron:
+    name: "Renew Let's Encrypt certificates"
+    job: "certbot renew --quiet --no-self-upgrade"
+    minute: "0"
+    hour: "3"

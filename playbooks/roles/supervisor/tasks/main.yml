@@ -1,0 +1,88 @@
+---
+# Install Supervisor depending on distro
+- name: Install supervisor on Debian/Ubuntu
+  apt:
+    name: supervisor
+    state: present
+    update_cache: yes
+  when: ansible_os_family == "Debian"
+
+- name: Install supervisor on RHEL/CentOS
+  yum:
+    name: supervisor
+    state: present
+  when: ansible_os_family == "RedHat"
+
+# Detect service name (supervisor vs supervisord)
+- name: Detect supervisor service name
+  shell: |
+    if systemctl list-unit-files | grep -q '^supervisord.service'; then
+      echo supervisord
+    elif systemctl list-unit-files | grep -q '^supervisor.service'; then
+      echo supervisor
+    fi
+  register: supervisor_service
+  changed_when: false
+
+- name: Set supervisor service fact
+  set_fact:
+    supervisor_service_name: "{{ supervisor_service.stdout | default('supervisord') }}"
+
+# Detect supervisor.conf location
+- name: Check for supervisor.conf in /etc/supervisor/
+  stat:
+    path: /etc/supervisor/supervisord.conf
+  register: supervisor_conf_1
+
+- name: Check for supervisor.conf in /etc/
+  stat:
+    path: /etc/supervisord.conf
+  register: supervisor_conf_2
+
+- name: Set supervisor config path
+  set_fact:
+    supervisor_conf_path: "{{ '/etc/supervisor/supervisord.conf' if supervisor_conf_1.stat.exists else ('/etc/supervisord.conf' if supervisor_conf_2.stat.exists else '/etc/supervisor/supervisord.conf') }}"
+
+# Generate worker configurations block
+- name: Generate worker configs block
+  set_fact:
+    worker_configs: |
+      {% for worker in supervisor_workers %}
+      [program:{{ worker.name }}]
+      process_name=%(program_name)s_%(process_num)02d
+      command=php {{ worker.php_opts | default('') }} {{ app_dir }}/artisan queue:work --queue={{ worker.queue }} --timeout={{ worker.timeout }} --sleep=3 --tries=5
+      numprocs={{ worker.numprocs }}
+      autostart=true
+      autorestart=true
+      user={{ app_user }}
+      redirect_stderr=true
+      stdout_logfile={{ app_dir }}/storage/logs/{{ worker.name }}.log
+      stopwaitsecs=3600
+
+      {% endfor %}
+
+# Append workers to supervisor.conf (idempotent)
+- name: Add worker configs to supervisor.conf
+  blockinfile:
+    path: "{{ supervisor_conf_path }}"
+    marker: "# {mark} ANSIBLE MANAGED QUEUE WORKERS"
+    block: "{{ worker_configs }}"
+    create: no
+    backup: yes
+  notify: Restart supervisor
+
+# Reload configs
+- name: Reload supervisor configs
+  command: supervisorctl reread
+  ignore_errors: yes
+
+- name: Update supervisor
+  command: supervisorctl update
+  ignore_errors: yes
+
+# Ensure supervisor service running
+- name: Ensure supervisor is running
+  service:
+    name: "{{ supervisor_service_name }}"
+    state: started
+    enabled: yes

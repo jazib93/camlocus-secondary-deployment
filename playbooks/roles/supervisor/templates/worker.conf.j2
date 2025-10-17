@@ -1,0 +1,10 @@
+[program:{{ item.name }}]
+process_name=%(program_name)s_%(process_num)02d
+command=php {{ item.php_opts | default('') }} {{ app_dir }}/artisan queue:work --queue={{ item.queue }} --timeout={{ item.timeout }} --sleep=3 --tries=5
+numprocs={{ item.numprocs }}
+autostart=true
+autorestart=true
+user={{ app_user }}
+redirect_stderr=true
+stdout_logfile={{ app_dir }}/storage/logs/{{ item.name }}.log
+stopwaitsecs=3600

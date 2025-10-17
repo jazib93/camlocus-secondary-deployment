@@ -1,0 +1,70 @@
+---
+- name: Remove Ubuntu phpMyAdmin package (if exists)
+  apt:
+    name: phpmyadmin
+    state: absent
+    purge: yes
+  ignore_errors: yes
+
+- name: Remove old phpMyAdmin directories
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/share/phpmyadmin
+    - /etc/phpmyadmin
+    - /var/lib/phpmyadmin
+
+- name: Ensure phpMyAdmin directory exists
+  file:
+    path: /usr/share/phpmyadmin
+    state: directory
+    mode: "0755"
+
+- name: Download latest phpMyAdmin tarball
+  get_url:
+    url: https://files.phpmyadmin.net/phpMyAdmin/5.2.1/phpMyAdmin-5.2.1-all-languages.tar.gz
+    dest: /tmp/phpmyadmin.tar.gz
+    mode: "0644"
+    force: yes
+
+- name: Extract phpMyAdmin into /usr/share/phpmyadmin
+  unarchive:
+    src: /tmp/phpmyadmin.tar.gz
+    dest: /usr/share/phpmyadmin
+    remote_src: yes
+    extra_opts: [--strip-components=1]
+    creates: /usr/share/phpmyadmin/index.php
+
+- name: Ensure correct ownership & permissions
+  file:
+    path: /usr/share/phpmyadmin
+    owner: www-data
+    group: www-data
+    mode: "0755"
+    recurse: yes
+
+- name: Ensure phpMyAdmin config directory exists
+  file:
+    path: /etc/phpmyadmin
+    state: directory
+    mode: "0755"
+
+- name: Deploy phpMyAdmin Apache config
+  template:
+    src: phpmyadmin.conf.j2
+    dest: /etc/apache2/conf-available/phpmyadmin.conf
+    mode: "0644"
+  notify: Restart Apache
+
+- name: Deploy phpMyAdmin application config
+  template:
+    src: config.inc.php.j2
+    dest: /etc/phpmyadmin/config.inc.php
+    mode: "0644"
+  notify: Restart Apache
+
+- name: Enable phpMyAdmin conf
+  command: a2enconf phpmyadmin
+  notify: Restart Apache
+  ignore_errors: yes

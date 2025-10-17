@@ -1,0 +1,6 @@
+- name: Ensure Laravel scheduler cron job is present
+  cron:
+    name: "Laravel schedule runner"
+    user: www-data #for ubuntu
+    minute: "*"
+    job: "/usr/bin/php {{ app_dir }}/artisan schedule:run >> /dev/null 2>&1"

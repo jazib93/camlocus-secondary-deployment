@@ -1,0 +1,22 @@
+- hosts: all
+  become: yes
+  vars_files:
+    - ../group_vars/all.yml
+    - ../group_vars/common-packages-configs.yml
+    - ../host_vars/camlocus-secondary-server.yml      
+  roles:
+    - common
+    - php
+    - apache
+    - certbot
+    - mysql
+    - phpmyadmin
+    - nvidia
+    - ffmpeg
+    - imagick
+    - vsftpd
+    - nginx_rtmp    
+    - camlocus_app
+    - websocket_app
+    - cron
+    - supervisor

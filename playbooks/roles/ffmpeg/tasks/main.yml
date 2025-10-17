@@ -1,0 +1,115 @@
+---
+# Install plain ffmpeg via apt when NVENC build is not requested
+- name: Install ffmpeg via apt
+  apt:
+    name: ffmpeg
+    state: present
+    update_cache: yes
+    lock_timeout: 600
+  when: not (build_ffmpeg_with_nvenc | default(false))
+
+# Build dependencies (only if we want NVENC build)
+- name: Install build dependencies for FFmpeg with NVENC
+  apt:
+    name:
+      - git
+      - pkg-config
+      - nasm
+      - yasm
+      - libx264-dev
+      - libx265-dev
+      - libvpx-dev
+      - libfdk-aac-dev
+      - libopus-dev
+      - libass-dev
+      - libunistring-dev
+      - libaom-dev
+      - libdav1d-dev
+      - libnuma-dev
+    state: present
+    update_cache: yes
+    lock_timeout: 600
+  when: build_ffmpeg_with_nvenc | default(false)
+  tags: [ffmpeg]
+
+- name: Ensure build-essential toolchain is installed
+  apt:
+    name:
+      - build-essential
+      - make
+      - gcc
+      - g++
+    state: present
+    update_cache: yes
+    lock_timeout: 600
+  when: build_ffmpeg_with_nvenc | default(false)
+  tags: [ffmpeg]
+
+
+- name: Ensure build workspace exists
+  file:
+    path: /tmp/ffmpeg-build
+    state: directory
+    mode: "0755"
+  when: build_ffmpeg_with_nvenc | default(false)
+
+- name: Clone nv-codec-headers
+  git:
+    repo: https://github.com/FFmpeg/nv-codec-headers.git
+    dest: /tmp/ffmpeg-build/nv-codec-headers
+    version: master
+  when: build_ffmpeg_with_nvenc | default(false)
+
+- name: Try to install nv-codec-headers via apt (preferred)
+  apt:
+    name:
+      - nv-codec-headers
+      - nv-codec-headers-dev
+    state: present
+    update_cache: yes
+    lock_timeout: 600
+  register: nvcodec_apt
+  failed_when: false
+  when: build_ffmpeg_with_nvenc | default(false)
+
+
+- name: Install nv-codec-headers
+  make:
+    chdir: /tmp/ffmpeg-build/nv-codec-headers
+    target: install
+  when: build_ffmpeg_with_nvenc | default(false) and (nvcodec_apt is not defined or nvcodec_apt.rc is defined and nvcodec_apt.rc != 0)
+  tags: [ffmpeg]
+
+- name: Clone FFmpeg source
+  git:
+    repo: https://git.ffmpeg.org/ffmpeg.git
+    dest: /tmp/ffmpeg-build/ffmpeg
+    version: master
+    force: yes
+    depth: 1
+  when: build_ffmpeg_with_nvenc | default(false)
+
+- name: Check FFmpeg source directory exists
+  stat:
+    path: /tmp/ffmpeg-build/ffmpeg
+  register: ffmpeg_src
+  when: build_ffmpeg_with_nvenc | default(false)
+
+- name: Configure FFmpeg with NVENC
+  command: ./configure --enable-nonfree --enable-cuda-nvcc --enable-cuvid --enable-nvenc --enable-libnpp --enable-libx264 --enable-libx265 --enable-libvpx --enable-libfdk-aac --enable-libopus --enable-libass --enable-gpl
+  args:
+    chdir: /tmp/ffmpeg-build/ffmpeg
+  when: build_ffmpeg_with_nvenc | default(false) and (ffmpeg_src.stat.isdir | default(false))
+
+- name: Compile FFmpeg
+  command: make -j$(nproc)
+  args:
+    chdir: /tmp/ffmpeg-build/ffmpeg
+  when: build_ffmpeg_with_nvenc | default(false) and (ffmpeg_src.stat.isdir | default(false))
+
+- name: Install FFmpeg
+  command: make install
+  args:
+    chdir: /tmp/ffmpeg-build/ffmpeg
+    creates: /usr/local/bin/ffmpeg
+  when: build_ffmpeg_with_nvenc | default(false) and (ffmpeg_src.stat.isdir | default(false))

@@ -1,0 +1,6 @@
+- name: Install imagemagick and php-imagick
+  apt:
+    name:
+      - imagemagick
+      - php-imagick
+    state: present

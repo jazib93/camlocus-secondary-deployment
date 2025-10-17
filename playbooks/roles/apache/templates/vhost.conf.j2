@@ -1,0 +1,41 @@
+# HTTP (redirect only)
+<VirtualHost *:80>
+    ServerName {{ item.server_name }}
+    {% if item.server_aliases %}
+    ServerAlias {% for alias in item.server_aliases %}{{ alias }} {% endfor %}
+    {% endif %}
+    
+    RewriteEngine on
+    RewriteCond %{SERVER_NAME} ={{item.server_name}} [OR]
+    RewriteCond %{SERVER_NAME} =www.{{item.server_name}}
+    RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]
+</VirtualHost>
+
+# HTTPS
+<VirtualHost *:443>
+    ServerName {{ item.server_name }}
+    {% if item.server_aliases %}
+    ServerAlias {% for alias in item.server_aliases %}{{ alias }} {% endfor %}
+    {% endif %}
+
+    {% if item.document_root is defined %}
+    DocumentRoot {{ item.document_root }}
+    <Directory "{{ item.document_root }}">
+        Options -Indexes +FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    {% endif %}
+
+    {% if item.proxy_pass is defined %}
+    ProxyPass / {{ item.proxy_pass }}/
+    ProxyPassReverse / {{ item.proxy_pass }}/
+    {% endif %}
+
+    SSLEngine on
+    SSLCertificateFile /etc/letsencrypt/live/{{ item.server_name }}/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/{{ item.server_name }}/privkey.pem
+
+    ErrorLog ${APACHE_LOG_DIR}/{{ item.server_name }}_ssl_error.log
+    CustomLog ${APACHE_LOG_DIR}/{{ item.server_name }}_ssl_access.log combined
+</VirtualHost>

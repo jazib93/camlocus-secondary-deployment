@@ -1,0 +1,36 @@
+# Ansible
+*.retry
+.vault_pass
+.vault_password
+vault_pass.txt
+
+# OS Files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+
+# Backup files
+*.backup
+*.bak
+*~
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.Python
+
+# Temporary files
+.tmp/
+tmp/
+temp/
+

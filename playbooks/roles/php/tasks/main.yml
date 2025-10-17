@@ -1,0 +1,76 @@
+---
+- name: Set desired PHP version
+  set_fact:
+    php_version: "8.3"
+
+- name: Add ondrej/php PPA (for specific PHP versions)
+  apt_repository:
+    repo: ppa:ondrej/php
+    state: present
+  register: add_php_ppa
+  until: add_php_ppa is succeeded
+  retries: 5
+  delay: 7
+
+- name: Remove all PHP versions
+  shell: |
+    apt purge -y 'php*'
+  args:
+    warn: false
+  ignore_errors: yes
+
+- name: Autoremove unused packages
+  apt:
+    autoremove: yes
+
+- name: Install PHP {{ php_version }} and common extensions
+  apt:
+    name:
+      - "php{{ php_version }}"
+      - "php{{ php_version }}-cli"
+      - "php{{ php_version }}-fpm"
+      - "php{{ php_version }}-common"
+      - "php{{ php_version }}-mysql"
+      - "php{{ php_version }}-curl"
+      - "php{{ php_version }}-xml"
+      - "php{{ php_version }}-zip"
+      - "php{{ php_version }}-bcmath"
+      - "php{{ php_version }}-gd"
+      - "php{{ php_version }}-mbstring"
+      - "php{{ php_version }}-intl"
+      - "php{{ php_version }}-imagick"
+      - "php{{ php_version }}-readline"
+    state: present
+    update_cache: yes
+
+- name: Ensure CLI uses PHP {{ php_version }}
+  alternatives:
+    name: php
+    path: "/usr/bin/php{{ php_version }}"
+  when: ansible_facts['os_family'] == "Debian"
+
+- name: Show PHP version
+  command: php -v
+  register: php_output
+  changed_when: false
+
+- name: Display current PHP version
+  debug:
+    msg: "{{ php_output.stdout_lines }}"
+    
+    
+- name: Set PHP service & config paths
+  set_fact:
+    php_fpm_service: "php{{ php_version }}-fpm"
+    php_ini_paths:
+      - "/etc/php/{{ php_version }}/cli/php.ini"
+      - "/etc/php/{{ php_version }}/fpm/php.ini"
+
+- name: Update PHP memory limit (CLI + FPM)
+  lineinfile:
+    path: "{{ item }}"
+    regexp: '^memory_limit\s*='
+    line: "memory_limit = 1024M"
+    insertafter: EOF
+  loop: "{{ php_ini_paths }}"
+  when: item is file

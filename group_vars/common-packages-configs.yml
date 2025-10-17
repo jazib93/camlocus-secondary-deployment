@@ -1,0 +1,121 @@
+php_version: "8.3"
+
+php_packages:
+  - "php{{ php_version }}"
+  - "php{{ php_version }}-cli"
+  - "php{{ php_version }}-fpm"
+  - "php{{ php_version }}-mbstring"
+  - "php{{ php_version }}-xml"
+  - "php{{ php_version }}-curl"
+  - "php{{ php_version }}-zip"
+  - "php{{ php_version }}-gd"  
+  - "php{{ php_version }}-mysql"
+  - php-imagick
+
+supervisor_workers:
+  - name: ftp-img-conversion
+    queue: ftp_img
+    numprocs: 20
+    timeout: 765
+
+  - name: ftp-video-detection
+    queue: ftp_video_detection
+    numprocs: 25
+    timeout: 750
+
+  - name: ftp-img-detection
+    queue: ftp_detection
+    numprocs: 5
+    timeout: 750
+
+  - name: webhook-conversion
+    queue: webhook
+    numprocs: 5
+    timeout: 750
+
+  - name: continuous-conversion
+    queue: continuous
+    numprocs: 20
+    timeout: 3600
+
+  - name: schedule-continuous
+    queue: scheduled_conversions
+    numprocs: 10
+    timeout: 3600
+
+  - name: mjpeg-snapshots
+    queue: mjpeg_snapshot
+    numprocs: 30
+    timeout: 3600
+
+  - name: del-extra-videos
+    queue: del_extra_videos
+    numprocs: 1
+    timeout: 3600
+
+  - name: default-queue
+    queue: default
+    numprocs: 5
+    timeout: 3600
+
+  - name: rtmp-video-conversion
+    queue: rtmp_video_conversion
+    numprocs: 50
+    timeout: 750
+
+  - name: check-space-limit
+    queue: check_space_limit
+    numprocs: 30
+    timeout: 0
+    php_opts: "-d memory_limit=1G"
+
+  - name: adapter-recording-conversion
+    queue: adapter_recording_conversion
+    numprocs: 5
+    timeout: 750
+
+  - name: user-space-usage
+    queue: user_space_usage
+    numprocs: 5
+    timeout: 750
+    php_opts: "-d memory_limit=1G"
+
+  - name: camera-space-usage
+    queue: camera_space_usage
+    numprocs: 10
+    timeout: 750
+
+  - name: latest-ftp-img
+    queue: latest_ftp_img
+    numprocs: 20
+    timeout: 750
+
+  - name: ftp-video-img
+    queue: ftp_video_img
+    numprocs: 20
+    timeout: 750
+
+  - name: delete-camera
+    queue: delete_camera
+    numprocs: 10
+    timeout: 0
+
+  - name: camera-data-retention
+    queue: camera_data_retention
+    numprocs: 10
+    timeout: 0
+
+  - name: restart-adapter
+    queue: restart_adapter
+    numprocs: 5
+    timeout: 0
+
+  - name: process-video-download-request
+    queue: process_video_download
+    numprocs: 5
+    timeout: 0
+
+  - name: delete-downloaded-video
+    queue: delete_downloaded_video
+    numprocs: 5
+    timeout: 0

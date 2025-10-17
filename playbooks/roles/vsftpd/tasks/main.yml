@@ -1,0 +1,69 @@
+- name: Install vsftpd
+  apt:
+    name: vsftpd
+    state: present
+    update_cache: yes
+
+- name: Backup original vsftpd config
+  copy:
+    src: /etc/vsftpd.conf
+    dest: /etc/vsftpd.conf.backup
+    remote_src: yes
+    force: no
+  ignore_errors: yes
+
+- name: Configure vsftpd settings
+  lineinfile:
+    path: /etc/vsftpd.conf
+    regexp: "^#?{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+    backrefs: no
+    create: yes
+    backup: yes
+  loop:
+    - { key: "listen", value: "NO" }
+    - { key: "listen_ipv6", value: "YES" }
+    - { key: "allow_writeable_chroot", value: "YES" }
+    - { key: "user_sub_token", value: "$USER" }
+    - { key: "userlist_enable", value: "YES" }
+    - { key: "userlist_deny", value: "NO" }
+    - { key: "ssl_enable", value: "YES" }
+    - { key: "rsa_cert_file", value: "{{ vsftpd_cert_file }}" }
+    - { key: "rsa_private_key_file", value: "{{ vsftpd_key_file }}" }
+    - { key: "force_local_data_ssl", value: "NO" }
+    - { key: "force_local_logins_ssl", value: "NO" }
+    - { key: "allow_anon_ssl", value: "NO" }
+    - { key: "require_ssl_reuse", value: "NO" }
+    - { key: "pasv_enable", value: "YES" }
+    - { key: "pasv_min_port", value: "{{ vsftpd_pasv_min_port }}" }
+    - { key: "pasv_max_port", value: "{{ vsftpd_pasv_max_port }}" }
+    - { key: "pasv_address", value: "{{ vsftpd_pasv_address }}" }
+  notify: Restart vsftpd
+
+- name: Gather service facts
+  service_facts:
+
+- name: Ensure vsftpd running (systemd)
+  systemd:
+    name: vsftpd
+    state: started
+    enabled: yes
+  when: ansible_facts.services is defined and 'vsftpd.service' in ansible_facts.services
+
+- name: Check init script for vsftpd
+  stat:
+    path: /etc/init.d/vsftpd
+  register: vsftpd_init
+
+- name: Ensure vsftpd running (sysvinit fallback)
+  command: service vsftpd start
+  when: (ansible_facts.services is not defined or 'vsftpd.service' not in ansible_facts.services) and vsftpd_init.stat.exists
+
+# Example: create a sample FTP user (you can have a list in vars)
+# - name: Create FTP user 'ftpuser' for uploads (example)
+#   user:
+#     name: ftpuser
+#     password: "{{ 'ftp_password' | password_hash('sha512') }}"
+#     shell: /bin/bash
+#     create_home: yes
+#   when: false

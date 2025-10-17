@@ -1,0 +1,80 @@
+- name: Install Node.js 18.x (Nodesource)
+  shell: |
+    curl -fsSL https://deb.nodesource.com/setup_18.x | bash - && \
+    apt-get update -y && apt-get install -y nodejs
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  args:
+    creates: /usr/bin/node
+  when: not ansible_check_mode 
+
+- name: Preflight | git access to websocket repo
+  command: git ls-remote {{ git_repo_websocket }} -h refs/heads/master
+  changed_when: false
+  when: ansible_check_mode
+
+- name: Preflight | parent directory exists
+  stat:
+    path: "{{ websocket_dir | dirname }}"
+  register: ws_parent
+  when: ansible_check_mode
+
+- name: Check for npm binary
+  command: bash -lc 'command -v npm'
+  register: npm_check
+  changed_when: false
+  failed_when: false
+
+- name: Install pm2 globally
+  npm:
+    name: pm2
+    global: yes
+    state: present
+  when: npm_check.rc == 0 and (not ansible_check_mode)
+
+- name: Clone websocket repo
+  git:
+    repo: "{{ git_repo_websocket }}"
+    dest: "{{ websocket_dir }}"
+    version: master
+    force: yes
+    update: yes
+    depth: 1
+  when: not ansible_check_mode
+
+- name: Copy .env template
+  template:
+    src: env.j2
+    dest: "{{ websocket_dir }}/.env"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0640"
+  when: not ansible_check_mode
+
+- name: Apply host-specific websocket env overrides
+  lineinfile:
+    path: "{{ websocket_dir }}/.env"
+    regexp: "^{{ item.key }}=.*$"
+    line: "{{ item.key }}={{ item.value }}"
+    create: yes
+    backrefs: no
+  loop: "{{ (env_overrides_websocket | default({})) | dict2items }}"
+  when: not ansible_check_mode
+
+- name: Install websocket dependencies
+  npm:
+    path: "{{ websocket_dir }}"
+    state: present
+  when: not ansible_check_mode
+
+- name: Start websocket with pm2
+  command: pm2 start {{ websocket_dir }}/src/index.js --name camlocus-websocket
+  args:
+    creates: /root/.pm2
+  ignore_errors: yes
+  when: not ansible_check_mode
+
+- name: Save pm2 process list
+  command: pm2 save
+  ignore_errors: yes
+  when: not ansible_check_mode

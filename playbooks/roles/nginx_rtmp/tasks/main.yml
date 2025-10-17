@@ -1,0 +1,104 @@
+---
+- name: Install build dependencies for Nginx
+  apt:
+    name:
+      - build-essential
+      - libpcre3
+      - libpcre3-dev
+      - libssl-dev
+      - zlib1g
+      - zlib1g-dev
+    state: present
+    update_cache: yes
+
+- name: Download Nginx source
+  get_url:
+    url: http://nginx.org/download/nginx-1.24.0.tar.gz
+    dest: /usr/local/src/nginx.tar.gz
+    mode: "0644"
+    force: yes
+
+- name: Extract Nginx source
+  unarchive:
+    src: /usr/local/src/nginx.tar.gz
+    dest: /usr/local/src/
+    remote_src: yes
+    creates: /usr/local/src/nginx-1.24.0
+
+- name: Clone nginx-rtmp-module
+  git:
+    repo: https://github.com/arut/nginx-rtmp-module.git
+    dest: /usr/local/src/nginx-rtmp-module
+    version: master
+
+- name: Compile and install Nginx with RTMP + SSL
+  command: >
+    ./configure
+    --prefix=/etc/nginx
+    --sbin-path=/usr/sbin/nginx
+    --conf-path=/etc/nginx/nginx.conf
+    --error-log-path=/var/log/nginx/error.log
+    --http-log-path=/var/log/nginx/access.log
+    --with-http_ssl_module
+    --with-http_stub_status_module
+    --with-http_v2_module
+    --with-stream
+    --with-stream_ssl_module  
+    --add-module=/usr/local/src/nginx-rtmp-module
+  args:
+    chdir: /usr/local/src/nginx-1.24.0
+    creates: /usr/sbin/nginx
+
+- name: Build Nginx
+  make:
+    chdir: /usr/local/src/nginx-1.24.0
+
+- name: Install Nginx
+  make:
+    chdir: /usr/local/src/nginx-1.24.0
+    target: install
+
+- name: Ensure systemd service for Nginx
+  copy:
+    dest: /etc/systemd/system/nginx.service
+    content: |
+      [Unit]
+      Description=The NGINX HTTP and reverse proxy server
+      After=network.target remote-fs.target nss-lookup.target
+
+      [Service]
+      Type=forking
+      PIDFile=/run/nginx.pid
+      ExecStartPre=/usr/sbin/nginx -t -c /etc/nginx/nginx.conf
+      ExecStart=/usr/sbin/nginx -c /etc/nginx/nginx.conf
+      ExecReload=/usr/sbin/nginx -s reload
+      ExecStop=/usr/sbin/nginx -s quit
+      PrivateTmp=true
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Restart nginx
+
+- name: Ensure RTMP directories exist
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0775"
+  loop:
+    - /var/www/html/rtmp/hls
+    - /var/www/html/rtmp/rtmp-recordings
+    - /var/www/html/rtmp/vs-adapter-recordings
+
+- name: Deploy nginx rtmp config
+  template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    mode: "0664"
+  notify: Restart nginx
+
+- name: Ensure nginx is running
+  systemd:
+    name: nginx
+    state: started
+    enabled: yes
+    daemon_reload: yes

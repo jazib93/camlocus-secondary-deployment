@@ -1,0 +1,41 @@
+- name: Update apt cache
+  apt:
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Install base packages
+  apt:
+    name:
+      - git
+      - curl
+      - wget
+      - unzip
+      - software-properties-common
+      - apt-transport-https
+      - ca-certificates
+      - gnupg
+      - lsb-release
+      - composer
+    state: present
+
+- name: Ensure app_user exists
+  user:
+    name: "{{ app_user }}"
+    system: no
+    shell: /bin/bash
+    create_home: yes
+    state: present
+
+- name: Configure sudoers for webserver user
+  template:
+    src: sudoers.j2
+    dest: /etc/sudoers.d/webserver
+    owner: root
+    group: root
+    mode: '0440'
+
+- name: Ensure parent application directory exists
+  file:
+    path: "{{ app_dir | dirname }}"
+    state: directory
+    mode: "0755"

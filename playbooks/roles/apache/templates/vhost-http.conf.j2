@@ -1,0 +1,30 @@
+# HTTP only (for initial certificate generation)
+<VirtualHost *:80>
+    ServerName {{ item.server_name }}
+    {% if item.server_aliases %}
+    ServerAlias {% for alias in item.server_aliases %}{{ alias }} {% endfor %}
+    {% endif %}
+
+    {% if item.document_root is defined %}
+    DocumentRoot {{ item.document_root }}
+    <Directory "{{ item.document_root }}">
+        Options -Indexes +FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    {% endif %}
+
+    {% if item.proxy_pass is defined %}
+    ProxyPass / {{ item.proxy_pass }}/
+    ProxyPassReverse / {{ item.proxy_pass }}/
+    {% endif %}
+
+    # Let's Encrypt challenge location
+    <Location /.well-known/acme-challenge/>
+        Require all granted
+    </Location>
+
+    ErrorLog ${APACHE_LOG_DIR}/{{ item.server_name }}_error.log
+    CustomLog ${APACHE_LOG_DIR}/{{ item.server_name }}_access.log combined
+</VirtualHost>
+
